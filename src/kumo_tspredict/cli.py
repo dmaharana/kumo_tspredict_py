@@ -14,11 +14,18 @@ DEFAULT_CSV_CANDIDATES = (
 )
 
 
-def _default_csv() -> str:
+def _discover_csv_files() -> list[Path]:
+    return sorted(p for p in Path(".").glob("*.csv") if p.is_file())
+
+
+def _default_csv() -> str | None:
     for path in DEFAULT_CSV_CANDIDATES:
         if path.is_file():
             return str(path)
-    return str(DEFAULT_CSV_CANDIDATES[0])
+    csv_files = _discover_csv_files()
+    if len(csv_files) == 1:
+        return str(csv_files[0])
+    return None
 
 
 def _resolve_ckpt(ckpt_arg: str | None) -> str | None:
@@ -33,19 +40,50 @@ def _resolve_ckpt(ckpt_arg: str | None) -> str | None:
 def _prepare_dataframe(csv_path: Path) -> pd.DataFrame:
     raw_df = pd.read_csv(csv_path)
     if {"TIME", "LOCATION", "Value"}.issubset(raw_df.columns):
-        return (
+        pivoted = (
             raw_df.pivot(index="TIME", columns="LOCATION", values="Value")
             .sort_index()
             .reset_index()
             .rename(columns={"TIME": "timestamp"})
         )
+        pivoted.columns = [str(c) for c in pivoted.columns]
+        return pivoted
     return raw_df
+
+
+def _resolve_columns(
+    df: pd.DataFrame,
+    timestamp_column: str | None,
+    target_column: str | None,
+) -> tuple[str, str]:
+    """Resolve timestamp and target column names, defaulting to 1st and 2nd/first-numeric columns."""
+    if df.shape[1] < 2:
+        raise ValueError(f"Expected at least 2 columns (timestamp and target), got {list(df.columns)}")
+
+    ts_col = timestamp_column or df.columns[0]
+    if ts_col not in df.columns:
+        raise ValueError(f"Timestamp column {ts_col!r} not found in {list(df.columns)}")
+
+    if not target_column:
+        numeric_cols = [c for c in df.select_dtypes(include="number").columns if c != ts_col]
+        if not numeric_cols:
+            raise ValueError(f"No numeric target column found in {list(df.columns)}")
+        second_col = df.columns[1]
+        tgt_col = second_col if second_col in numeric_cols else numeric_cols[0]
+    else:
+        tgt_col = target_column
+        if tgt_col not in df.columns:
+            raise ValueError(f"Target column {tgt_col!r} not found in {list(df.columns)}")
+        if tgt_col == ts_col:
+            raise ValueError(f"Target column {tgt_col!r} cannot be the same as timestamp column")
+
+    return str(ts_col), str(tgt_col)
 
 
 def predict(
     csv_path: str | Path,
-    target_column: str = "AUT",
-    timestamp_column: str = "timestamp",
+    target_column: str | None = None,
+    timestamp_column: str | None = None,
     forecast_horizon: int = 48,
     impute_ckpt: str | None = None,
     return_all_channels: bool = False,
@@ -53,11 +91,16 @@ def predict(
 ) -> pd.DataFrame:
     print(f"Using device: {DEVICE}")
     df = _prepare_dataframe(Path(csv_path))
+    ts_col, tgt_col = _resolve_columns(df, timestamp_column, target_column)
+
+    df[ts_col] = pd.to_datetime(df[ts_col])
+    if not df[ts_col].is_monotonic_increasing:
+        df = df.sort_values(ts_col).reset_index(drop=True)
 
     offline = os.environ.get("HF_HUB_OFFLINE", "").lower() in {"1", "true", "yes"}
     config = ForecastingConfig(
-        timestamp_column=timestamp_column,
-        target_column=target_column,
+        timestamp_column=ts_col,
+        target_column=tgt_col,
         forecast_horizon=forecast_horizon,
         handle_missingness=True,
         impute_ckpt=_resolve_ckpt(impute_ckpt),
@@ -75,13 +118,28 @@ def predict(
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Run Kumo-Forecast missingness-aware forecasting.")
     parser.add_argument("--csv", default=_default_csv(), help="Input CSV path")
-    parser.add_argument("--target", default="AUT", help="Target column (or LOCATION after pivot)")
-    parser.add_argument("--timestamp-col", default="timestamp", help="Timestamp column name")
+    parser.add_argument(
+        "--target",
+        default=None,
+        help="Target column (defaults to 2nd column or first numeric column)",
+    )
+    parser.add_argument(
+        "--timestamp-col",
+        default=None,
+        help="Timestamp column name (defaults to 1st column)",
+    )
     parser.add_argument("--horizon", type=int, default=48, help="Forecast horizon")
     parser.add_argument("--ckpt", default=None, help="Local checkpoint directory or hf:// reference")
     parser.add_argument("--all-channels", action="store_true", help="Return forecasts for all numeric channels")
     parser.add_argument("--out", default=None, help="Optional output CSV path for predictions")
     args = parser.parse_args(argv)
+
+    if not args.csv:
+        csv_files = _discover_csv_files()
+        if len(csv_files) > 1:
+            names = ", ".join(p.name for p in csv_files)
+            parser.error(f"Multiple CSV files found ({names}); pass --csv to choose one")
+        parser.error("--csv is required when no default CSV is found in the working directory")
 
     print("Hello from kumo-tspredict!")
     predict(
