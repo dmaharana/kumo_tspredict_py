@@ -1071,7 +1071,7 @@ dependencies = [
 [[package]]
 name = "kumo-tspredict"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "kumo-forecast" },
     { name = "pandas" },
