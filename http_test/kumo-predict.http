@@ -1,0 +1,31 @@
+@server = http://127.0.0.1:8000
+
+
+### predict
+POST {{server}}/predict
+Accept: application/json
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="unemployment_data_europe_oecd_FIN.csv"
+Content-Type: text/csv
+
+< ./unemployment_data_europe_oecd_FIN.csv
+--boundary
+Content-Disposition: form-data; name="timestamp_column"
+
+year_month
+--boundary
+Content-Disposition: form-data; name="target_column"
+
+counts
+--boundary
+Content-Disposition: form-data; name="forecast_horizon"
+
+12
+--boundary--
+
+
+### check health
+GET {{server}}/health
+Accept: application/json
