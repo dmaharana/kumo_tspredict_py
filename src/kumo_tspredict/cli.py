@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
+from typing import BinaryIO
 
 import pandas as pd
 from sdk.forecasting import DEVICE, ForecastingConfig, perform_forecasting
@@ -37,8 +38,8 @@ def _resolve_ckpt(ckpt_arg: str | None) -> str | None:
     return None
 
 
-def _prepare_dataframe(csv_path: Path) -> pd.DataFrame:
-    raw_df = pd.read_csv(csv_path)
+def _prepare_dataframe(csv_source: str | Path | BinaryIO) -> pd.DataFrame:
+    raw_df = pd.read_csv(csv_source)
     if {"TIME", "LOCATION", "Value"}.issubset(raw_df.columns):
         pivoted = (
             raw_df.pivot(index="TIME", columns="LOCATION", values="Value")
@@ -80,17 +81,17 @@ def _resolve_columns(
     return str(ts_col), str(tgt_col)
 
 
-def predict(
-    csv_path: str | Path,
+def forecast_from_csv(
+    csv_source: str | Path | BinaryIO,
     target_column: str | None = None,
     timestamp_column: str | None = None,
     forecast_horizon: int = 48,
     impute_ckpt: str | None = None,
     return_all_channels: bool = False,
     output_csv: str | None = None,
-) -> pd.DataFrame:
-    print(f"Using device: {DEVICE}")
-    df = _prepare_dataframe(Path(csv_path))
+) -> tuple[pd.DataFrame, str, str]:
+    """Load CSV data, resolve columns, and run forecasting, returning (results, ts_col, tgt_col)."""
+    df = _prepare_dataframe(csv_source)
     ts_col, tgt_col = _resolve_columns(df, timestamp_column, target_column)
 
     df[ts_col] = pd.to_datetime(df[ts_col])
@@ -111,6 +112,28 @@ def predict(
     )
 
     results = perform_forecasting(df=df, config=config)
+    return results, ts_col, tgt_col
+
+
+def predict(
+    csv_path: str | Path,
+    target_column: str | None = None,
+    timestamp_column: str | None = None,
+    forecast_horizon: int = 48,
+    impute_ckpt: str | None = None,
+    return_all_channels: bool = False,
+    output_csv: str | None = None,
+) -> pd.DataFrame:
+    print(f"Using device: {DEVICE}")
+    results, _, _ = forecast_from_csv(
+        csv_source=Path(csv_path),
+        target_column=target_column,
+        timestamp_column=timestamp_column,
+        forecast_horizon=forecast_horizon,
+        impute_ckpt=impute_ckpt,
+        return_all_channels=return_all_channels,
+        output_csv=output_csv,
+    )
     print(results.head())
     return results
 

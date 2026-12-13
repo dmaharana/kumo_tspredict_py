@@ -5,8 +5,16 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.115.0",
     "pandas>=3.1.2",
+    "python-multipart>=0.0.18",
+    "uvicorn>=0.32.0",
     "kumo-forecast",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.0",
 ]
 
 [project.scripts]

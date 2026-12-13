@@ -35,4 +35,5 @@ ENV PATH="/opt/venv/bin:$PATH" \
     KUMO_IMPUTE_CKPT=/app/models/kumo-forecast-1.2.0
 
 WORKDIR /data
-ENTRYPOINT ["kumo-tspredict"]
+EXPOSE 8000
+CMD ["uvicorn", "kumo_tspredict.api:app", "--host", "0.0.0.0", "--port", "8000"]
