@@ -1,0 +1,13 @@
+services:
+  kumo-tspredict:
+    image: dmaharana/kumo-tspredict:2.0.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      KUMO_IMPUTE_CKPT: /app/models/kumo-forecast-1.2.0
+    restart: unless-stopped

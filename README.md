@@ -25,6 +25,7 @@ Time-series forecasting CLI and FastAPI REST service built on NVIDIA [Kumo-TS](h
 │   ├── test_api.py                # FastAPI endpoint tests (mocked model inference)
 │   └── test_cli.py                # CLI and CSV resolution tests (mocked model inference)
 ├── Dockerfile                     # Multi-stage CPU image serving FastAPI by default
+├── docker-compose.yml             # Compose service definition for the REST API
 ├── main.py                        # Wrapper calling kumo_tspredict.cli:main
 ├── pyproject.toml
 └── uv.lock
@@ -47,12 +48,14 @@ uv sync
 
 ## Checkpoint & Offline Configuration
 
+The local checkpoint (`best_model.pt` and `config_base.json`) can be downloaded from Hugging Face at [`nvidia/Kumo-Forecast` (`kumo-forecast-1.2.0`)](https://huggingface.co/nvidia/Kumo-Forecast/tree/main/kumo-forecast-1.2.0) into `checkpoints/kumo-forecast-1.2.0/`.
+
 Checkpoint selection resolves in this order:
 
 1. Explicit `--ckpt` argument (CLI only)
 2. `KUMO_IMPUTE_CKPT` environment variable
 3. Local `checkpoints/kumo-forecast-1.2.0/best_model.pt` if present
-4. `kumo-forecast` default checkpoint
+4. `kumo-forecast` default checkpoint (`hf://nvidia/Kumo-Forecast/kumo-forecast-1.2.0`)
 
 Set `HF_HUB_OFFLINE=1` (or `true` / `yes`) to force `local_files_only=True`.
 
@@ -121,6 +124,8 @@ Example request:
 ```bash
 curl -X POST http://localhost:8000/predict \
   -F "file=@unemployment_data_europe_oecd_AUT_less.csv" \
+  -F "timestamp_column=timestamp" \
+  -F "target_column=AUT" \
   -F "forecast_horizon=6"
 ```
 
@@ -149,7 +154,13 @@ Error responses:
 
 ## Docker (`2.0.0`)
 
-Build the image:
+Pull the container image (`dmaharana/kumo-tspredict:2.0.0`):
+
+```bash
+docker pull dmaharana/kumo-tspredict:2.0.0
+```
+
+Or build the image locally:
 
 ```bash
 docker build -t kumo-tspredict:2.0.0 -t dmaharana/kumo-tspredict:2.0.0 .
@@ -160,14 +171,31 @@ The container sets `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, and `KUMO_IMPUT
 Run the REST API container:
 
 ```bash
-docker run --rm -p 8000:8000 kumo-tspredict:2.0.0
+docker run --rm -p 8000:8000 dmaharana/kumo-tspredict:2.0.0
+```
+
+Or start it with Docker Compose (`docker-compose.yml`):
+
+```bash
+docker-compose up -d
+```
+
+Send a prediction request with a CSV file and form fields to the running container:
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -F "file=@unemployment_data_europe_oecd_AUT_less.csv" \
+  -F "timestamp_column=timestamp" \
+  -F "target_column=AUT" \
+  -F "forecast_horizon=6"
 ```
 
 Run the CLI inside the container (mounting the working directory to `/data`):
 
 ```bash
-docker run --rm -v "$PWD":/data kumo-tspredict:2.0.0 \
-  kumo-tspredict --csv unemployment_data_europe_oecd_AUT_less.csv --horizon 12
+docker run --rm -v "$PWD":/data dmaharana/kumo-tspredict:2.0.0 \
+  kumo-tspredict --csv unemployment_data_europe_oecd_AUT_less.csv \
+  --timestamp-col timestamp --target AUT --horizon 12
 ```
 
 ## Testing
@@ -177,3 +205,10 @@ Run the unit test suite (22 tests across `tests/test_api.py` and `tests/test_cli
 ```bash
 .venv/bin/pytest -v
 ```
+
+## References
+
+- **Kumo Knowledge Article**: [NVIDIA Developer — Kumo](https://developer.nvidia.com/topics/ai/agent-knowledge-foundation/kumo)
+- **Model Checkpoint Download**: [Hugging Face — `nvidia/Kumo-Forecast` (`kumo-forecast-1.2.0`)](https://huggingface.co/nvidia/Kumo-Forecast/tree/main/kumo-forecast-1.2.0)
+- **Container Image**: `dmaharana/kumo-tspredict:2.0.0`
+- **Kumo-TS Repository**: [GitHub — `NVIDIA/Kumo-TS`](https://github.com/NVIDIA/Kumo-TS)
