@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import textwrap
 from typing import Any
+import warnings
 
 import pandas as pd
 import pytest
@@ -278,3 +279,67 @@ def test_main_treats_blank_target_and_timestamp_as_omitted(
     _, config = calls[0]
     assert config.timestamp_column == "dt"
     assert config.target_column == "value"
+
+
+@pytest.mark.parametrize(
+    ("dates", "expected_dates"),
+    [
+        (
+            ["01-Mar-24", "01-Jan-70", "15-FEB-24", "01-Jan-24"],
+            ["1970-01-01", "2024-01-01", "2024-02-15", "2024-03-01"],
+        ),
+        (
+            ["02-Feb-2024", " 01-JAN-2024 "],
+            ["2024-01-01", "2024-02-02"],
+        ),
+    ],
+)
+def test_parses_dd_mmm_yy_and_dd_mmm_yyyy_without_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dates: list[str],
+    expected_dates: list[str],
+) -> None:
+    rows = "\n".join(f"{dt},{idx}" for idx, dt in enumerate(dates, start=1))
+    csv_path = _write_csv(tmp_path / "dd_mmm.csv", f"date,val\n{rows}\n")
+    calls = _patch_forecast(monkeypatch)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        cli.predict(csv_path=csv_path)
+
+    df, _ = calls[0]
+    assert list(df["date"].dt.strftime("%Y-%m-%d")) == expected_dates
+
+
+def test_errors_on_unparseable_timestamps(tmp_path: Path) -> None:
+    csv_path = _write_csv(
+        tmp_path / "bad_dates.csv",
+        """
+        date,val
+        01-Jan-24,1.0
+        not-a-date,2.0
+        """,
+    )
+    with pytest.raises(ValueError):
+        cli.predict(csv_path=csv_path)
+
+
+def test_cli_explicit_date_format_parses_custom_and_numeric_dates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    csv_path = _write_csv(
+        tmp_path / "compact_dates.csv",
+        """
+        date,val
+        20240201,2.0
+        20240101,1.0
+        """,
+    )
+    calls = _patch_forecast(monkeypatch)
+
+    cli.main(["--csv", str(csv_path), "--date-format", "%Y%m%d"])
+
+    df, _ = calls[0]
+    assert list(df["date"].dt.strftime("%Y-%m-%d")) == ["2024-01-01", "2024-02-01"]
+    assert list(df["val"]) == [1.0, 2.0]

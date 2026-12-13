@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import textwrap
 from typing import Any
+import warnings
 
 from fastapi.testclient import TestClient
 import pandas as pd
@@ -194,3 +195,83 @@ def test_predict_rejects_invalid_horizon_and_missing_file() -> None:
 
     missing_file = client.post("/predict")
     assert missing_file.status_code == 422
+
+
+def test_predict_accepts_dd_mmm_yy_timestamps_without_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _patch_forecast(monkeypatch)
+    csv_bytes = textwrap.dedent(
+        """
+        date,units
+        01-Feb-24,20
+        01-Jan-24,10
+        """
+    ).strip().encode("utf-8")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        response = client.post(
+            "/predict",
+            files={"file": ("dd_mmm_yy.csv", csv_bytes, "text/csv")},
+        )
+
+    assert response.status_code == 200
+    df, _ = calls[0]
+    assert list(df["date"].dt.strftime("%Y-%m-%d")) == ["2024-01-01", "2024-02-01"]
+    assert list(df["units"]) == [10, 20]
+
+
+def test_predict_rejects_unparseable_timestamps() -> None:
+    resp = client.post(
+        "/predict",
+        files={"file": ("bad_dates.csv", b"date,val\n01-Jan-24,1.0\nbad-date,2.0\n", "text/csv")},
+    )
+    assert resp.status_code == 400
+
+
+def test_predict_uses_explicit_date_format_form_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_forecast(monkeypatch)
+    csv_bytes = textwrap.dedent(
+        """
+        date,units
+        01/02/2024,10
+        02/03/2024,20
+        """
+    ).strip().encode("utf-8")
+
+    response = client.post(
+        "/predict",
+        files={"file": ("eu_dates.csv", csv_bytes, "text/csv")},
+        data={"date_format": "%d/%m/%Y"},
+    )
+
+    assert response.status_code == 200
+    df, _ = calls[0]
+    assert list(df["date"].dt.strftime("%Y-%m-%d")) == ["2024-02-01", "2024-03-02"]
+
+
+def test_predict_blank_date_format_uses_default_behavior(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _patch_forecast(monkeypatch)
+    csv_bytes = b"date,units\n01-Feb-24,20\n01-Jan-24,10\n"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        response = client.post(
+            "/predict",
+            files={"file": ("dd_mmm_yy.csv", csv_bytes, "text/csv")},
+            data={"date_format": ""},
+        )
+
+    assert response.status_code == 200
+    df, _ = calls[0]
+    assert list(df["date"].dt.strftime("%Y-%m-%d")) == ["2024-01-01", "2024-02-01"]
+
+
+def test_predict_rejects_mismatched_date_format() -> None:
+    resp = client.post(
+        "/predict",
+        files={"file": ("iso.csv", b"date,val\n2024-01-01,1.0\n2024-01-02,2.0\n", "text/csv")},
+        data={"date_format": "%d-%b-%y"},
+    )
+    assert resp.status_code == 400

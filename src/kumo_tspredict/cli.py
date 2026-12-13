@@ -4,6 +4,7 @@ import argparse
 import os
 from pathlib import Path
 from typing import BinaryIO
+import warnings
 
 import pandas as pd
 from sdk.forecasting import DEVICE, ForecastingConfig, perform_forecasting
@@ -81,6 +82,38 @@ def _resolve_columns(
     return str(ts_col), str(tgt_col)
 
 
+def _parse_timestamps(series: pd.Series, date_format: str | None = None) -> pd.Series:
+    """Parse a timestamp column to datetime, using ``date_format`` when provided."""
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return series
+
+    explicit_format = (date_format or "").strip() or None
+    if explicit_format:
+        cleaned = (
+            series.astype("string")
+            if pd.api.types.is_numeric_dtype(series)
+            else series.map(lambda v: v.strip() if isinstance(v, str) else v)
+        )
+        return pd.to_datetime(cleaned, format=explicit_format)
+
+    if pd.api.types.is_numeric_dtype(series):
+        return pd.to_datetime(series)
+
+    cleaned = series.map(lambda v: v.strip() if isinstance(v, str) else v)
+    for fmt in ("%d-%b-%y", "%d-%b-%Y"):
+        try:
+            return pd.to_datetime(cleaned, format=fmt)
+        except ValueError:
+            pass
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            return pd.to_datetime(cleaned)
+    except (ValueError, UserWarning):
+        return pd.to_datetime(cleaned, format="mixed")
+
+
 def forecast_from_csv(
     csv_source: str | Path | BinaryIO,
     target_column: str | None = None,
@@ -89,12 +122,13 @@ def forecast_from_csv(
     impute_ckpt: str | None = None,
     return_all_channels: bool = False,
     output_csv: str | None = None,
+    date_format: str | None = None,
 ) -> tuple[pd.DataFrame, str, str]:
     """Load CSV data, resolve columns, and run forecasting, returning (results, ts_col, tgt_col)."""
     df = _prepare_dataframe(csv_source)
     ts_col, tgt_col = _resolve_columns(df, timestamp_column, target_column)
 
-    df[ts_col] = pd.to_datetime(df[ts_col])
+    df[ts_col] = _parse_timestamps(df[ts_col], date_format=date_format)
     if not df[ts_col].is_monotonic_increasing:
         df = df.sort_values(ts_col).reset_index(drop=True)
 
@@ -123,6 +157,7 @@ def predict(
     impute_ckpt: str | None = None,
     return_all_channels: bool = False,
     output_csv: str | None = None,
+    date_format: str | None = None,
 ) -> pd.DataFrame:
     print(f"Using device: {DEVICE}")
     results, _, _ = forecast_from_csv(
@@ -133,6 +168,7 @@ def predict(
         impute_ckpt=impute_ckpt,
         return_all_channels=return_all_channels,
         output_csv=output_csv,
+        date_format=date_format,
     )
     print(results.head())
     return results
@@ -150,6 +186,11 @@ def main(argv: list[str] | None = None) -> None:
         "--timestamp-col",
         default=None,
         help="Timestamp column name (defaults to 1st column)",
+    )
+    parser.add_argument(
+        "--date-format",
+        default=None,
+        help="Optional strptime/pandas format for parsing timestamps (e.g. %%d-%%b-%%y)",
     )
     parser.add_argument("--horizon", type=int, default=48, help="Forecast horizon")
     parser.add_argument("--ckpt", default=None, help="Local checkpoint directory or hf:// reference")
@@ -173,6 +214,7 @@ def main(argv: list[str] | None = None) -> None:
         impute_ckpt=args.ckpt,
         return_all_channels=args.all_channels,
         output_csv=args.out,
+        date_format=args.date_format,
     )
 
 

@@ -42,9 +42,9 @@ uv sync
 ## Input CSV Format & Column Resolution
 
 1. If the CSV has `TIME`, `LOCATION`, and `Value` columns, it is pivoted to wide format with `timestamp` as the first column and sorted by time.
-2. Timestamp column defaults to the first column unless specified (`--timestamp-col` / `timestamp_column`). Timestamps are parsed with `pandas.to_datetime` and sorted ascending if out of order.
+2. Timestamp column defaults to the first column unless specified (`--timestamp-col` / `timestamp_column`). Timestamps are parsed using `--date-format` / `date_format` when provided; otherwise they are parsed automatically (supporting ISO dates, `DD-MMM-YY`, `DD-MMM-YYYY`, and mixed formats) and sorted ascending if out of order.
 3. Target column defaults to the second column if numeric, or the first numeric column other than the timestamp column, unless specified (`--target` / `target_column`).
-4. Blank (`""`) target or timestamp parameters are treated as omitted.
+4. Blank (`""`) target, timestamp, or date format parameters are treated as omitted.
 
 ## Checkpoint & Offline Configuration
 
@@ -72,6 +72,7 @@ Options:
 | `--csv` | Auto-detected | Input CSV path. Checks `unemployment_data_europe_oecd_AUT_less.csv`, `unemployment_data_europe_oecd.csv`, or a single `*.csv` in the working directory. |
 | `--target` | Auto-resolved | Target column name. |
 | `--timestamp-col` | Auto-resolved | Timestamp column name. |
+| `--date-format` | Auto-detected | Optional strptime/pandas format for parsing timestamps (e.g. `%d-%b-%y`). |
 | `--horizon` | `48` | Number of future steps to forecast (`1..512`). |
 | `--ckpt` | Auto-resolved | Local checkpoint directory or `hf://` reference. |
 | `--all-channels` | `false` | Return forecasts for all numeric channels instead of only the target column. |
@@ -114,6 +115,7 @@ Accepts `multipart/form-data` with a CSV file and forecast parameters:
 | `file` | file | Yes | — | Input CSV time-series file. |
 | `target_column` | string | No | Auto-resolved | Target column name. |
 | `timestamp_column` | string | No | Auto-resolved | Timestamp column name. |
+| `date_format` | string | No | Auto-detected | Optional strptime/pandas format for parsing timestamps (e.g. `%d-%b-%y`). |
 | `forecast_horizon` | integer | No | `48` | Forecast horizon (`1` to `512`). |
 | `return_all_channels` | boolean | No | `false` | Include `<channel>_forecast` columns for all numeric channels. |
 
@@ -200,7 +202,7 @@ docker run --rm -v "$PWD":/data dmaharana/kumo-tspredict:2.0.0 \
 
 ## Testing
 
-Run the unit test suite (22 tests across `tests/test_api.py` and `tests/test_cli.py`, with `perform_forecasting` mocked):
+Run the unit test suite (31 tests across `tests/test_api.py` and `tests/test_cli.py`, with `perform_forecasting` mocked):
 
 ```bash
 .venv/bin/pytest -v

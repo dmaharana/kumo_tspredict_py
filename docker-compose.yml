@@ -1,6 +1,6 @@
 services:
   kumo-tspredict:
-    image: dmaharana/kumo-tspredict:2.0.0
+    image: dmaharana/kumo-tspredict:2.1.0
     build:
       context: .
       dockerfile: Dockerfile

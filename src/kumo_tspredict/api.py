@@ -57,6 +57,10 @@ def predict(
         str | None,
         Form(description="Timestamp column name (defaults to 1st column)"),
     ] = None,
+    date_format: Annotated[
+        str | None,
+        Form(description="Optional strptime/pandas format for parsing timestamps (e.g. %d-%b-%y)"),
+    ] = None,
     forecast_horizon: Annotated[
         int,
         Form(ge=1, le=512, description="Forecast horizon"),
@@ -75,6 +79,7 @@ def predict(
             timestamp_column=timestamp_column or None,
             forecast_horizon=forecast_horizon,
             return_all_channels=return_all_channels,
+            date_format=date_format or None,
         )
     except (ValueError, pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
