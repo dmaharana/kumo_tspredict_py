@@ -1,0 +1,13 @@
+[project]
+name = "kumo-tspredict"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pandas>=3.1.2",
+    "kumo-forecast",
+]
+
+[tool.uv.sources]
+kumo-forecast = { git = "https://github.com/NVIDIA/Kumo-TS.git", subdirectory = "Kumo-Forecast" }
